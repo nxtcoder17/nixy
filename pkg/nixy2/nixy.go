@@ -372,7 +372,7 @@ func LoadFromFile(appCtx *app.Context, f string) (*Nixy, error) {
 	case app.BubbleWrapMode:
 		panic("NOT IMPLEMENTED YET")
 	case app.DockerMode:
-		n.Executor = n.NewDockerExecutor(appCtx, fsPaths)
+		n.Executor = n.NewDockerExecutor(appCtx)
 	case app.LocalMode:
 		n.Executor = n.NewLocalExecutor(appCtx, fsPaths)
 	case app.ColimaMode:

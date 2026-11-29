@@ -14,6 +14,11 @@ type Context struct {
 	PWD        string
 	AppVersion string
 
+	// NixyFileDir is the directory holding the project's nixy.yml. Non-local
+	// executors label their resources with it so lifecycle commands work
+	// without loading the config.
+	NixyFileDir string
+
 	nixyConfigHash string
 	SystemOS       string
 	SystemARCH     string

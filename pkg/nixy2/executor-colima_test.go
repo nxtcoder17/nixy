@@ -37,7 +37,7 @@ func TestColimaHome(t *testing.T) {
 
 func TestColimaPaths(t *testing.T) {
 	t.Setenv("COLIMA_HOME", filepath.Join(t.TempDir(), "colima"))
-	c := &colimaExecutor{profileName: "nixy-test"}
+	c := &ColimaExecutor{profileName: "nixy-test"}
 
 	configDir, err := c.colimaConfigDir()
 	if err != nil {
@@ -76,7 +76,7 @@ func TestNewColimaExecutorGeneratesConfiguredYAML(t *testing.T) {
 			},
 		},
 	}
-	c := n.NewColimaExecutor(&app.Context{Env: &app.Env{}, PWD: tmpDir}, &FSPaths{GeneratedColimaConfigFilePath: configPath}).(*colimaExecutor)
+	c := n.NewColimaExecutor(&app.Context{Env: &app.Env{}, PWD: tmpDir}, &FSPaths{GeneratedColimaConfigFilePath: configPath})
 	if err := os.MkdirAll(filepath.Dir(configPath), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ exit 1
 				t.Fatal(err)
 			}
 			configPath := filepath.Join(configDir, "colima.yaml")
-			c := &colimaExecutor{
+			c := &ColimaExecutor{
 				profileName:  profile,
 				colimaConfig: configPath,
 			}
@@ -271,7 +271,7 @@ func TestEnsureColimaVM_WorktreeMounts(t *testing.T) {
 			stubs(t, map[string]string{"colima": colimaStub, "git": fakeGit(tt.worktrees)})
 
 			configPath := filepath.Join(tmpDir, "colima.yaml")
-			c := &colimaExecutor{profileName: "nixy-test", colimaConfig: configPath}
+			c := &ColimaExecutor{profileName: "nixy-test", colimaConfig: configPath}
 
 			ctx := &app.Context{
 				Context: context.Background(),
@@ -307,7 +307,7 @@ func TestEnsureColimaVM_WorktreeMounts(t *testing.T) {
 
 func TestColimaExecutor_HasMount(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "colima.yaml")
-	c := &colimaExecutor{colimaConfig: configPath}
+	c := &ColimaExecutor{colimaConfig: configPath}
 
 	tests := []struct {
 		name    string

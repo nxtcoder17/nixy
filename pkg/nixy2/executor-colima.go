@@ -38,7 +38,7 @@ type colimaConfigPort struct {
 	Proto     string `yaml:"proto,omitempty"`
 }
 
-type colimaExecutor struct {
+type ColimaExecutor struct {
 	profileName  string
 	Env          map[string]string
 	Mounts       []NixyMount
@@ -83,7 +83,7 @@ func colimaHome() (string, error) {
 	return filepath.Join(homeDir, ".colima"), nil
 }
 
-func (c *colimaExecutor) colimaConfigDir() (string, error) {
+func (c *ColimaExecutor) colimaConfigDir() (string, error) {
 	home, err := colimaHome()
 	if err != nil {
 		return "", err
@@ -91,7 +91,7 @@ func (c *colimaExecutor) colimaConfigDir() (string, error) {
 	return filepath.Join(home, c.profileName), nil
 }
 
-func (c *colimaExecutor) sshConfigPath() (string, error) {
+func (c *ColimaExecutor) sshConfigPath() (string, error) {
 	home, err := colimaHome()
 	if err != nil {
 		return "", err
@@ -99,7 +99,7 @@ func (c *colimaExecutor) sshConfigPath() (string, error) {
 	return filepath.Join(home, "_lima", "colima-"+c.profileName, "ssh.config"), nil
 }
 
-func (n *Nixy) NewColimaExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor {
+func (n *Nixy) NewColimaExecutor(appCtx *app.Context, fsPaths *FSPaths) *ColimaExecutor {
 	// arch stays empty unless the user explicitly asked for one, since empty
 	// means "use the host arch" (and keeps the profile name host-agnostic).
 	arch := strings.ToLower(strings.TrimSpace(n.ColimaModeConfig.Arch))
@@ -152,7 +152,7 @@ func (n *Nixy) NewColimaExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor
 
 	env := fn.MapMerge(n.Env, commonExecutorEnv(appCtx))
 
-	return &colimaExecutor{
+	return &ColimaExecutor{
 		profileName:  profileName,
 		Env:          env,
 		Mounts:       n.Mounts,
@@ -167,7 +167,7 @@ func (n *Nixy) NewColimaExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor
 
 // hasMount reports whether the colima config currently on disk already mounts
 // location, i.e. whether a running VM was started with it.
-func (c *colimaExecutor) hasMount(location string) bool {
+func (c *ColimaExecutor) hasMount(location string) bool {
 	b, err := os.ReadFile(c.colimaConfig)
 	if err != nil {
 		return false
@@ -186,7 +186,7 @@ func (c *colimaExecutor) hasMount(location string) bool {
 	return false
 }
 
-func (c *colimaExecutor) EnsureColimaVM(appCtx *app.Context) error {
+func (c *ColimaExecutor) EnsureColimaVM(appCtx *app.Context) error {
 	statusCmd := exec.CommandContext(appCtx.Context, "colima", "status", "-p", c.profileName)
 	vmRunning := statusCmd.Run() == nil
 
@@ -350,7 +350,7 @@ func shouldUseKittySSH() bool {
 	return true
 }
 
-func (c *colimaExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
+func (c *ColimaExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
 	if err := c.EnsureColimaVM(appCtx); err != nil {
 		return nil, err
 	}
@@ -402,7 +402,7 @@ exec %s %s`,
 	return resCmd, nil
 }
 
-func (c *colimaExecutor) Stop(appCtx *app.Context) error {
+func (c *ColimaExecutor) Stop(appCtx *app.Context) error {
 	fastlog.Info("Stopping Colima VM profile...", "profile", c.profileName)
 
 	cmd := exec.CommandContext(appCtx.Context, "colima", "stop", c.profileName)
@@ -411,7 +411,7 @@ func (c *colimaExecutor) Stop(appCtx *app.Context) error {
 	return cmd.Run()
 }
 
-func (c *colimaExecutor) SSH(appCtx *app.Context, raw bool) error {
+func (c *ColimaExecutor) SSH(appCtx *app.Context, raw bool) error {
 	if !raw {
 		if err := c.EnsureColimaVM(appCtx); err != nil {
 			return err

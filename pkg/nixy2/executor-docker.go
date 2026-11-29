@@ -19,7 +19,7 @@ type DockerModeConfig struct {
 	Platform *string `yaml:"platform,omitempty"`
 }
 
-type dockerExecutor struct {
+type DockerExecutor struct {
 	NixStoreDockerVolume string
 	HomeDirDockerVolume  string
 
@@ -37,8 +37,12 @@ type containerPort struct {
 const AttrReadOnly = "ro"
 const AttrSharedVolume = "z"
 
-func (n *Nixy) NewDockerExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor {
-	d := &dockerExecutor{
+// dockerProjectLabel tags containers with the directory holding nixy.yml, so
+// lifecycle commands never have to re-read the project config.
+const dockerProjectLabel = "nixy.project"
+
+func (n *Nixy) NewDockerExecutor(appCtx *app.Context) *DockerExecutor {
+	d := &DockerExecutor{
 		NixStoreDockerVolume: "nixy-nix-store",
 		HomeDirDockerVolume:  "nixy-user-home",
 		Mounts:               n.Mounts,
@@ -64,7 +68,7 @@ func (n *Nixy) NewDockerExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor
 	return d
 }
 
-func (d *dockerExecutor) platform() string {
+func (d *DockerExecutor) platform() string {
 	if d.Platform == nil {
 		return ""
 	}
@@ -72,7 +76,47 @@ func (d *dockerExecutor) platform() string {
 	return strings.TrimSpace(*d.Platform)
 }
 
-func (d *dockerExecutor) createNixVolume(appCtx *app.Context) error {
+func (d *DockerExecutor) containerName(appCtx *app.Context) string {
+	key := appCtx.PWD
+	if platform := d.platform(); platform != "" {
+		key += "|platform=" + platform
+	}
+
+	return fmt.Sprintf("nixy-%x", sha256.Sum256([]byte(key)))[:17]
+}
+
+func projectDir(appCtx *app.Context) string {
+	if appCtx.NixyFileDir != "" {
+		return appCtx.NixyFileDir
+	}
+
+	return appCtx.PWD
+}
+
+// StopDockerProject stops every nixy container started for appCtx's project.
+func StopDockerProject(appCtx *app.Context) error {
+	project := projectDir(appCtx)
+
+	out, err := exec.CommandContext(appCtx.Context, "docker", "ps", "-q", "--filter", "label="+dockerProjectLabel+"="+project).Output()
+	if err != nil {
+		return fmt.Errorf("failed to list nixy containers: %w", err)
+	}
+
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		fastlog.Info("No running nixy containers for this project", "project", project)
+		return nil
+	}
+
+	fastlog.Info("Stopping nixy containers...", "project", project, "count", len(ids))
+
+	cmd := exec.CommandContext(appCtx.Context, "docker", append([]string{"stop"}, ids...)...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (d *DockerExecutor) createNixVolume(appCtx *app.Context) error {
 	for _, volume := range []string{d.NixStoreDockerVolume, d.HomeDirDockerVolume} {
 		if err := exec.CommandContext(appCtx.Context, "docker", "volume", "inspect", volume).Run(); err != nil {
 			if err := exec.CommandContext(appCtx.Context, "docker", "volume", "create", volume).Run(); err != nil {
@@ -139,7 +183,7 @@ chown -R %d:%d /home
 	return nil
 }
 
-func (d *dockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
+func (d *DockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
 	addMount := func(src, dest string, flags ...string) string {
 		if len(flags) > 0 {
 			return fmt.Sprintf("%s:%s:%s", src, dest, strings.Join(flags, ","))
@@ -148,7 +192,7 @@ func (d *dockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (
 	}
 
 	if err := d.createNixVolume(appCtx); err != nil {
-		fastlog.Debug("GOT", "err", err)
+		fastlog.Debug("failed to create docker NIX volume", "err", err)
 		return nil, err
 	}
 
@@ -158,11 +202,7 @@ func (d *dockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (
 	platform := d.platform()
 
 	// Unique container name for the workspace and selected platform
-	containerKey := appCtx.PWD
-	if platform != "" {
-		containerKey += "|platform=" + platform
-	}
-	containerName := fmt.Sprintf("nixy-%x", sha256.Sum256([]byte(containerKey)))[:17]
+	containerName := d.containerName(appCtx)
 
 	// Check if the container is already running
 	isRunning := false
@@ -205,6 +245,7 @@ func (d *dockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (
 		"--name", containerName,
 		"--hostname", "nixy",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+		"--label", dockerProjectLabel + "=" + projectDir(appCtx),
 
 		"-v", addMount(d.NixStoreDockerVolume, "/nix", "z"),
 		"-v", addMount(d.HomeDirDockerVolume, "/home", "z"),
