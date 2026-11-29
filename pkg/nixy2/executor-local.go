@@ -6,7 +6,7 @@ import (
 	"os/exec"
 )
 
-type localExecutor struct {
+type LocalExecutor struct {
 	NixStoreDir string
 	HomeDir     string
 
@@ -14,8 +14,8 @@ type localExecutor struct {
 	Env    map[string]string
 }
 
-func (n *Nixy) NewLocalExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor {
-	return &localExecutor{
+func (n *Nixy) NewLocalExecutor(appCtx *app.Context, fsPaths *FSPaths) *LocalExecutor {
+	return &LocalExecutor{
 		NixStoreDir: fsPaths.NixStoreDir,
 		HomeDir:     fsPaths.UserHomeDir,
 		Mounts:      n.Mounts,
@@ -23,7 +23,7 @@ func (n *Nixy) NewLocalExecutor(appCtx *app.Context, fsPaths *FSPaths) Executor 
 	}
 }
 
-func (l *localExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
+func (l *LocalExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (*exec.Cmd, error) {
 	// INFO: Nixy is a developer CLI tool that inherently runs commands defined by the user.
 	// The commands and args passed here are constructed by the Nixy tool itself.
 	// #nosec G204

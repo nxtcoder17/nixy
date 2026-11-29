@@ -2,7 +2,10 @@ package nixy2
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nxtcoder17/nixy/internal/app"
@@ -25,7 +28,7 @@ func dockerExecArgs(t *testing.T, appCtx *app.Context) []string {
 
 	n := &Nixy{NixyYAML: &NixyYAML{}}
 
-	cmd, err := n.NewDockerExecutor(appCtx, &FSPaths{}).Exec(appCtx, "nix", "--version")
+	cmd, err := n.NewDockerExecutor(appCtx).Exec(appCtx, "nix", "--version")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +149,7 @@ func TestDockerExecutor_PlatformFlag_AddsFlagOnlyWhenSet(t *testing.T) {
 				},
 			}
 
-			cmd, err := n.NewDockerExecutor(appCtx, &FSPaths{}).Exec(appCtx, "nix", "--version")
+			cmd, err := n.NewDockerExecutor(appCtx).Exec(appCtx, "nix", "--version")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,6 +163,68 @@ func TestDockerExecutor_PlatformFlag_AddsFlagOnlyWhenSet(t *testing.T) {
 			}
 			if idx < 0 || idx+1 >= len(cmd.Args) || cmd.Args[idx+1] != tt.want {
 				t.Fatalf("--platform %q missing from args: %v", tt.want, cmd.Args)
+			}
+		})
+	}
+}
+
+const dockerLogStub = `#!/bin/sh
+echo "$@" >> "$TEST_DOCKER_LOG"
+if [ "$1" = "inspect" ]; then
+  [ "$TEST_DOCKER_RUNNING" = "1" ] || exit 1
+  echo true
+  exit 0
+fi
+exit 0
+`
+
+func TestDockerExecutor_Stop(t *testing.T) {
+	tests := []struct {
+		name    string
+		running bool
+		want    []string
+	}{
+		{name: "container running stops it", running: true, want: []string{"inspect", "stop"}},
+		{name: "no container is a no-op", running: false, want: []string{"inspect"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			appCtx := newDockerAppCtx("/work/repo")
+			logPath := filepath.Join(t.TempDir(), "docker.log")
+
+			stubs(t, map[string]string{"docker": dockerLogStub})
+			t.Setenv("TEST_DOCKER_LOG", logPath)
+			if tt.running {
+				t.Setenv("TEST_DOCKER_RUNNING", "1")
+			} else {
+				t.Setenv("TEST_DOCKER_RUNNING", "0")
+			}
+
+			n := &Nixy{NixyYAML: &NixyYAML{}}
+			d := n.NewDockerExecutor(appCtx)
+			if err := d.Stop(appCtx); err != nil {
+				t.Fatal(err)
+			}
+
+			b, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) != len(tt.want) {
+				t.Fatalf("docker calls = %q, want %q", lines, tt.want)
+			}
+
+			name := d.containerName(appCtx)
+			for i, line := range lines {
+				if !strings.HasPrefix(line, tt.want[i]+" ") {
+					t.Errorf("call %d = %q, want prefix %q", i, line, tt.want[i]+" ")
+				}
+				if !strings.HasSuffix(line, name) {
+					t.Errorf("call %d = %q, want container %q", i, line, name)
+				}
 			}
 		})
 	}

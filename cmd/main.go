@@ -65,6 +65,7 @@ func main() {
 			actionShellHook(),
 			actionShell(),
 			actionBuild(),
+			actionDocker(),
 			actionColima(),
 			actionEnv(),
 		},
@@ -259,6 +260,42 @@ func actionBuild() *cli.Command {
 	}
 }
 
+func loadNixyOrEmpty(appCtx *app.Context, c *cli.Command) *nixy2.Nixy {
+	n, err := loadFromNixyfile(appCtx, c)
+	if err != nil {
+		return &nixy2.Nixy{NixyYAML: &nixy2.NixyYAML{}}
+	}
+
+	return n
+}
+
+func actionDocker() *cli.Command {
+	return &cli.Command{
+		Name:    "docker",
+		Suggest: true,
+		Commands: []*cli.Command{
+			actionDockerStop(),
+		},
+	}
+}
+
+func actionDockerStop() *cli.Command {
+	return &cli.Command{
+		Name:  "stop",
+		Usage: "stop the nixy docker container associated with the project",
+		Action: func(ctx context.Context, c *cli.Command) error {
+			appCtx, err := app.NewContext(ctx, Version)
+			if err != nil {
+				return err
+			}
+
+			n := loadNixyOrEmpty(appCtx, c)
+
+			return n.NewDockerExecutor(appCtx).Stop(appCtx)
+		},
+	}
+}
+
 func actionColima() *cli.Command {
 	return &cli.Command{
 		Name:    "colima",
@@ -280,24 +317,14 @@ func actionColimaStop() *cli.Command {
 				return err
 			}
 
-			n, err := loadFromNixyfile(appCtx, c)
-			if err != nil {
-				n = &nixy2.Nixy{}
-			}
+			n := loadNixyOrEmpty(appCtx, c)
 
 			fsPaths, err := nixy2.CreateFSPaths(appCtx)
 			if err != nil {
 				return err
 			}
 
-			executor := n.NewColimaExecutor(appCtx, fsPaths)
-			if colimaExec, ok := executor.(interface {
-				Stop(appCtx *app.Context) error
-			}); ok {
-				return colimaExec.Stop(appCtx)
-			}
-
-			return fmt.Errorf("current execution mode is not Colima")
+			return n.NewColimaExecutor(appCtx, fsPaths).Stop(appCtx)
 		},
 	}
 }
@@ -318,24 +345,14 @@ func actionColimaSSH() *cli.Command {
 				return err
 			}
 
-			n, err := loadFromNixyfile(appCtx, c)
-			if err != nil {
-				n = &nixy2.Nixy{}
-			}
+			n := loadNixyOrEmpty(appCtx, c)
 
 			fsPaths, err := nixy2.CreateFSPaths(appCtx)
 			if err != nil {
 				return err
 			}
 
-			executor := n.NewColimaExecutor(appCtx, fsPaths)
-			if colimaExec, ok := executor.(interface {
-				SSH(appCtx *app.Context, raw bool) error
-			}); ok {
-				return colimaExec.SSH(appCtx, c.Bool("raw"))
-			}
-
-			return fmt.Errorf("current execution mode is not Colima")
+			return n.NewColimaExecutor(appCtx, fsPaths).SSH(appCtx, c.Bool("raw"))
 		},
 	}
 }
