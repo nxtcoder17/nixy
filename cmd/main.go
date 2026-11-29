@@ -113,6 +113,7 @@ func locateNearestNixyFile() (string, error) {
 
 func loadFromNixyfile(appCtx *app.Context, c *cli.Command) (*nixy2.Nixy, error) {
 	if c.IsSet("file") {
+		appCtx.NixyFileDir = filepath.Dir(c.String("file"))
 		return nixy2.LoadFromFile(appCtx, c.String("file"))
 	}
 
@@ -120,6 +121,8 @@ func loadFromNixyfile(appCtx *app.Context, c *cli.Command) (*nixy2.Nixy, error) 
 	if err != nil {
 		return nil, err
 	}
+
+	appCtx.NixyFileDir = filepath.Dir(f)
 
 	return nixy2.LoadFromFile(appCtx, f)
 }
@@ -282,16 +285,18 @@ func actionDocker() *cli.Command {
 func actionDockerStop() *cli.Command {
 	return &cli.Command{
 		Name:  "stop",
-		Usage: "stop the nixy docker container associated with the project",
-		Action: func(ctx context.Context, c *cli.Command) error {
+		Usage: "stop all nixy containers for the current project",
+		Action: func(ctx context.Context, _ *cli.Command) error {
 			appCtx, err := app.NewContext(ctx, Version)
 			if err != nil {
 				return err
 			}
 
-			n := loadNixyOrEmpty(appCtx, c)
+			if f, err := locateNearestNixyFile(); err == nil {
+				appCtx.NixyFileDir = filepath.Dir(f)
+			}
 
-			return n.NewDockerExecutor(appCtx).Stop(appCtx)
+			return nixy2.StopDockerProject(appCtx)
 		},
 	}
 }

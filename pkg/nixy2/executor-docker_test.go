@@ -168,42 +168,62 @@ func TestDockerExecutor_PlatformFlag_AddsFlagOnlyWhenSet(t *testing.T) {
 	}
 }
 
-const dockerLogStub = `#!/bin/sh
+const dockerProjectStub = `#!/bin/sh
 echo "$@" >> "$TEST_DOCKER_LOG"
-if [ "$1" = "inspect" ]; then
-  [ "$TEST_DOCKER_RUNNING" = "1" ] || exit 1
-  echo true
-  exit 0
+if [ "$1" = "ps" ]; then
+  [ "$TEST_DOCKER_FAIL" = "1" ] && exit 1
+  [ -n "$TEST_DOCKER_IDS" ] && printf '%s\n' $TEST_DOCKER_IDS
 fi
 exit 0
 `
 
-func TestDockerExecutor_Stop(t *testing.T) {
+func TestStopDockerProject_StopsProjectContainers(t *testing.T) {
 	tests := []struct {
 		name    string
-		running bool
+		ids     string
+		fail    bool
 		want    []string
+		wantErr bool
 	}{
-		{name: "container running stops it", running: true, want: []string{"inspect", "stop"}},
-		{name: "no container is a no-op", running: false, want: []string{"inspect"}},
+		{
+			name: "running containers are stopped by id",
+			ids:  "abc def",
+			want: []string{
+				"ps -q --filter label=nixy.project=/work/project",
+				"stop abc def",
+			},
+		},
+		{
+			name: "no containers is a no-op",
+			want: []string{"ps -q --filter label=nixy.project=/work/project"},
+		},
+		{
+			name:    "docker ps failure is returned",
+			fail:    true,
+			want:    []string{"ps -q --filter label=nixy.project=/work/project"},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			appCtx := newDockerAppCtx("/work/repo")
+			appCtx.NixyFileDir = "/work/project"
 			logPath := filepath.Join(t.TempDir(), "docker.log")
 
-			stubs(t, map[string]string{"docker": dockerLogStub})
+			stubs(t, map[string]string{"docker": dockerProjectStub})
 			t.Setenv("TEST_DOCKER_LOG", logPath)
-			if tt.running {
-				t.Setenv("TEST_DOCKER_RUNNING", "1")
-			} else {
-				t.Setenv("TEST_DOCKER_RUNNING", "0")
+			t.Setenv("TEST_DOCKER_IDS", tt.ids)
+			if tt.fail {
+				t.Setenv("TEST_DOCKER_FAIL", "1")
 			}
 
-			n := &Nixy{NixyYAML: &NixyYAML{}}
-			d := n.NewDockerExecutor(appCtx)
-			if err := d.Stop(appCtx); err != nil {
+			err := StopDockerProject(appCtx)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error when docker ps fails")
+				}
+			} else if err != nil {
 				t.Fatal(err)
 			}
 
@@ -213,19 +233,23 @@ func TestDockerExecutor_Stop(t *testing.T) {
 			}
 
 			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-			if len(lines) != len(tt.want) {
+			if !slices.Equal(lines, tt.want) {
 				t.Fatalf("docker calls = %q, want %q", lines, tt.want)
 			}
-
-			name := d.containerName(appCtx)
-			for i, line := range lines {
-				if !strings.HasPrefix(line, tt.want[i]+" ") {
-					t.Errorf("call %d = %q, want prefix %q", i, line, tt.want[i]+" ")
-				}
-				if !strings.HasSuffix(line, name) {
-					t.Errorf("call %d = %q, want container %q", i, line, name)
-				}
-			}
 		})
+	}
+}
+
+func TestDockerExecutor_Run_LabelsProject(t *testing.T) {
+	stubs(t, map[string]string{"docker": dockerStub, "git": fakeGit("")})
+
+	appCtx := newDockerAppCtx("/work/repo")
+	appCtx.NixyFileDir = "/work/project"
+
+	args := dockerExecArgs(t, appCtx)
+
+	idx := slices.Index(args, "--label")
+	if idx < 0 || idx+1 >= len(args) || args[idx+1] != "nixy.project=/work/project" {
+		t.Fatalf("label missing from run args: %v", args)
 	}
 }

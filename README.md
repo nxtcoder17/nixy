@@ -387,7 +387,7 @@ hold things a sandboxed process shouldn't see. Only the worktree mount is droppe
 - `nixy init` - Initialize a new nixy.yml
 - `nixy shell` - Enter development shell
 - `nixy build [target]` - Build defined targets
-- `nixy docker stop` - Stop the nixy container for the current project
+- `nixy docker stop` - Stop all nixy containers for the current project
 - `nixy colima stop` - Stop the Colima VM for the current project
 - `nixy colima ssh` - SSH into the project's Colima VM (add `--raw` to print the command)
 - `nixy shell:hook <shell>` - Output shell hook script for auto-activation (supports: bash, zsh, fish)

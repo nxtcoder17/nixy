@@ -37,6 +37,10 @@ type containerPort struct {
 const AttrReadOnly = "ro"
 const AttrSharedVolume = "z"
 
+// dockerProjectLabel tags containers with the directory holding nixy.yml, so
+// lifecycle commands never have to re-read the project config.
+const dockerProjectLabel = "nixy.project"
+
 func (n *Nixy) NewDockerExecutor(appCtx *app.Context) *DockerExecutor {
 	d := &DockerExecutor{
 		NixStoreDockerVolume: "nixy-nix-store",
@@ -81,18 +85,32 @@ func (d *DockerExecutor) containerName(appCtx *app.Context) string {
 	return fmt.Sprintf("nixy-%x", sha256.Sum256([]byte(key)))[:17]
 }
 
-func (d *DockerExecutor) Stop(appCtx *app.Context) error {
-	name := d.containerName(appCtx)
+func projectDir(appCtx *app.Context) string {
+	if appCtx.NixyFileDir != "" {
+		return appCtx.NixyFileDir
+	}
 
-	out, err := exec.CommandContext(appCtx.Context, "docker", "inspect", "--format", "{{.State.Running}}", name).Output()
-	if err != nil || strings.TrimSpace(string(out)) != "true" {
-		fastlog.Info("No running nixy container for this workspace", "container", name)
+	return appCtx.PWD
+}
+
+// StopDockerProject stops every nixy container started for appCtx's project.
+func StopDockerProject(appCtx *app.Context) error {
+	project := projectDir(appCtx)
+
+	out, err := exec.CommandContext(appCtx.Context, "docker", "ps", "-q", "--filter", "label="+dockerProjectLabel+"="+project).Output()
+	if err != nil {
+		return fmt.Errorf("failed to list nixy containers: %w", err)
+	}
+
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		fastlog.Info("No running nixy containers for this project", "project", project)
 		return nil
 	}
 
-	fastlog.Info("Stopping nixy container...", "container", name)
+	fastlog.Info("Stopping nixy containers...", "project", project, "count", len(ids))
 
-	cmd := exec.CommandContext(appCtx.Context, "docker", "stop", name)
+	cmd := exec.CommandContext(appCtx.Context, "docker", append([]string{"stop"}, ids...)...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
@@ -227,6 +245,7 @@ func (d *DockerExecutor) Exec(appCtx *app.Context, cmd string, args ...string) (
 		"--name", containerName,
 		"--hostname", "nixy",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+		"--label", dockerProjectLabel + "=" + projectDir(appCtx),
 
 		"-v", addMount(d.NixStoreDockerVolume, "/nix", "z"),
 		"-v", addMount(d.HomeDirDockerVolume, "/home", "z"),
